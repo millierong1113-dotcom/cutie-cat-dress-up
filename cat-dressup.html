@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>喵喵衣櫥</title>
+<style>
+:root{--ink:#7a4a3a;--pink:#fbdcdc;--rose:#e8737f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pink);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","jf open 粉圓","Microsoft JhengHei",sans-serif}
+h1{text-align:center;margin:12px;letter-spacing:.15em}
+main{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;padding:0 12px 24px}
+#stage,#panel{background:#fffaf5;border:3px solid var(--ink);border-radius:28px 22px 30px 20px;padding:12px}
+#stage{width:min(440px,100%);align-self:flex-start}
+#stage svg{width:100%;display:block;border-radius:20px}
+#panel{width:min(520px,100%)}
+button{font:inherit;color:inherit;background:#fff;border:2px solid var(--ink);border-radius:16px;padding:6px 12px;cursor:pointer}
+button.on{background:#ffd3d8;box-shadow:0 0 0 3px var(--rose)}
+button:disabled{opacity:.35}
+.row{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:8px 0}
+#items{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin:12px 0}
+#items button{padding:4px;font-size:14px}
+#items svg{width:100%;display:block;border-radius:10px}
+</style></head><body>
+<h1>喵喵衣櫥</h1>
+<main>
+<section id="stage"><div id="view"></div>
+<div class="row"><button id="rand">隨機搭配</button><button id="reset">重新開始</button><button id="save">儲存照片</button></div></section>
+<section id="panel"><div class="row" id="tabs"></div><div id="items"></div>
+<div class="row"><button id="prev">上一步</button><button id="next">下一步</button></div></section>
+</main>
+<script>
+const I='#7a4a3a';
+const p=(d,f='none',x='')=>`<path d="${d}" fill="${f}" ${x}/>`;
+const m=s=>s+`<g transform="matrix(-1 0 0 1 400 0)">${s}</g>`;
+const at=(x,y,s,c)=>`<g transform="translate(${x} ${y}) scale(${s})">${c}</g>`;
+const line=(d,c,w)=>p(d,'none',`stroke="${c}" stroke-width="${w}"`);
+const no='stroke="none"';
+/* 小圖案 */
+const heart=f=>p('M0 8C-22-6-10-22 0-10C10-22 22-6 0 8Z',f);
+const star=f=>p('M0-13Q3-5 12-4Q5 2 8 12Q0 6-8 12Q-5 2-12-4Q-3-5 0-13Z',f);
+const spark=f=>p('M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12Z',f,no);
+const petal=f=>[0,72,144,216,288].map(a=>p('M0 0C-12-8-9-20 0-15C9-20 12-8 0 0Z',f,`transform="rotate(${a})"`)).join('')+p('M-4 0Q0-6 4 0Q0 6-4 0Z','#ffd45c');
+const paw=f=>p('M-9 8Q-10-3 0-3Q10-3 9 8Q5 13 0 9Q-5 13-9 8ZM-14-4q-4-9 2-9q6 2 3 10q-3 3-5-1ZM-6-10q-2-10 4-10q5 4 1 11q-4 3-5-1ZM5-9q-3-9 3-11q6 1 2 11q-3 3-5 0ZM11-3q0-10 6-9q4 4-2 11q-3 2-4-2Z',f,no);
+const bow=(f,d)=>p('M-6 0C-18-24-42-20-36 0C-42 18-20 20-6 4Z',f)+p('M6 0C18-24 42-20 36 0C42 18 20 20 6 4Z',f)+p('M-4 5L-18 30L-7 27L-2 34L2 8ZM4 5L18 30L7 27L2 34Z',d)+p('M-8-7Q0-12 8-7Q11 2 8 9Q0 13-8 9Q-11 2-8-7Z',d);
+
+/* 花色：底色、斑紋、胸毛、眼睛、重點色、短腿、長毛 */
+const CATS=[
+ {n:'緬因貓',b:'#b98a62',s:'#6f4a35',w:'#f3e3cf',e:'#8a9a35',tuft:1,fl:1,tab:1},
+ {n:'暹羅貓',b:'#f6e7cf',s:'#6b4a40',w:'#fff6e6',e:'#3f83c9',pt:1},
+ {n:'曼赤肯貓',b:'#f7c277',s:'#e39a4c',w:'#fff3dc',e:'#6a3b32',tab:1,short:1},
+ {n:'挪威森林貓',b:'#a9a3a0',s:'#6d6765',w:'#fffdf8',e:'#5f9c72',tuft:1,fl:1,tab:1,bib:1},
+ {n:'木偶貓',b:'#fbf1e4',s:'#a98577',w:'#fffdf9',e:'#4c9be0',fl:1,pt:1,v:1},
+ {n:'美國短毛貓',b:'#cfd0d2',s:'#55555c',w:'#f7f6f3',e:'#b98a2a',tab:2}];
+
+function cat(c,clothes,neck){
+ const ear=c.pt?c.s:c.b;
+ let tail=c.fl?p('M262 370C330 390 385 340 365 285C390 275 370 245 350 255C355 232 325 232 320 252C295 255 318 285 328 300C338 340 300 352 265 335Z',c.pt?c.s:c.b)
+  :p('M265 365C320 385 355 340 330 295C318 265 345 240 362 258C378 240 345 218 320 240C290 270 320 310 315 335C310 355 290 350 268 340Z',c.pt?c.s:c.b);
+ if(c.tab)tail+=line('M327 262q14 3 25-4M311 293q14 2 26-7M321 333q10-4 17-12',c.s,9);
+ let body=p('M150 230C128 265 108 330 120 372Q130 395 165 390L235 390Q270 395 280 372C292 330 272 265 250 230Z',c.b);
+ if(c.tab)body+=m(line('M124 320q16 0 27 12M123 345q14-1 23 10M135 284q13 3 20 14',c.s,8));
+ body+=p('M162 240Q152 275 167 290L164 300L180 302Q188 325 200 328Q212 325 220 302L236 300L233 290Q248 275 238 240Z',c.w,no);
+ const leg=p('M165 310Q155 350 160 375Q140 390 160 398Q190 404 195 390L194 325',c.pt?c.s:c.b)+p('M158 378Q140 392 161 398Q190 404 194 388Q180 372 158 378Z',c.w)+line('M168 388v9M181 388v9',I,2);
+ body+=m(leg)+(clothes||'');
+ let ears=m(p(`M112 135Q100 70 ${c.pt?102:116} ${c.pt?38:52}Q150 62 176 92Z`,ear)+p('M122 116Q116 85 121 68Q143 80 157 97Q138 100 122 116Z','#ffb9bd',no)+(c.tuft?line(`M116 54Q110 36 100 28M117 54Q118 40 116 30`,c.s,4):''));
+ let face=p(c.fl?'M200 82C265 82 305 120 304 170L325 195L303 197L314 221L284 219C265 245 235 250 200 250C165 250 135 245 116 219L86 221L97 197L75 195L96 170C95 120 135 82 200 82Z':'M200 82C268 82 306 125 304 175C310 228 260 248 200 248C140 248 90 228 96 175C94 125 132 82 200 82Z',c.b);
+ if(c.tab)face+=p('M178 85Q186 104 188 122Q194 106 191 84ZM196 83Q200 115 204 83ZM222 85Q214 104 212 122Q206 106 209 84Z',c.s,no)+m(line('M99 165q17 0 30 9M99 187q16-3 27 3',c.s,c.tab>1?9:6))+(c.tab>1?m(line('M135 140q18-18 45-7M270 196q18 6 30-6',c.s,5)):'');
+ if(c.pt&&!c.v)face+=p('M200 132C225 150 270 148 272 185C268 228 232 232 200 232C168 232 132 228 128 185C130 148 175 150 200 132Z',c.s,'stroke="none" opacity=".88"');
+ if(c.v)face+=m(p('M197 125C170 130 115 145 100 182Q115 225 165 218Q175 180 197 125Z',c.s,'stroke="none" opacity=".75"'));
+ if(!c.pt||c.v)face+=p('M200 172C190 198 160 188 118 214Q150 247 200 247Q250 247 282 214C240 188 210 198 200 172Z',c.w,no);
+ const eye=p('M138 171C138 139 182 139 182 171C182 202 138 202 138 171Z','#fff')+p('M141 172C141 143 179 143 179 172C179 199 141 199 141 172Z',c.e)+p('M150 172C150 156 171 156 171 172C171 191 150 191 150 172Z','#3a2025',no)+at(152,160,1,p('M-7 0C-7-9 7-9 7 0C7 9-7 9-7 0Z','#fff',no))+at(170,184,.55,spark('#ffe9a8'))+line('M137 162Q148 143 173 148',I,4);
+ face+=m(eye)+m(p('M120 206q13-10 30 0q-13 12-30 0Z','#ff9fa6','stroke="none" opacity=".65"')+line('M112 198L62 188M112 212L66 220',I,2))
+  +p('M193 198Q200 194 207 198Q202 207 200 207Q198 207 193 198Z','#e58a8a')+line('M200 207q-4 12-16 5M200 207q4 12 16 5',c.pt&&!c.v?'#ffd9d4':I,3);
+ const ruff=c.bib?p('M135 232L122 262L148 258L150 285L175 270L200 300L225 270L250 285L252 258L278 262L265 232Z',c.w):'';
+ const dy=c.short?26:0;
+ return {tail:at(0,0,1,tail),body:c.short?`<g transform="translate(0 66) scale(1 .83)">${body}</g>`:body,
+  head:`<g transform="translate(0 ${dy})">${ruff}${neck||''}${ears}${face}</g>`,dy};
+}
+
+/* 衣服 */
+const torso=f=>p('M150 236C130 265 116 315 122 362Q200 380 278 362C284 315 270 265 250 236Q200 262 150 236Z',f);
+const arms=(f,cf)=>m(p('M153 255Q125 290 148 358L190 358Q200 310 187 275Z',f)+p('M147 347Q168 357 191 347L190 363Q169 373 149 363Z',cf||f));
+const CLOTHES={
+'連帽衛衣':p('M140 228Q100 275 150 285L200 260L250 285Q300 275 260 228Z','#7fbfae')+torso('#98d5c3')+arms('#98d5c3','#6fae9d')+p('M158 325L242 325L256 362Q200 374 144 362Z','#85c5b3')+line('M184 260q-6 25 0 48M216 260q6 25 0 48','#fff',5)+at(200,310,.7,paw('#fff')),
+'棒球外套':torso('#c94b55')+arms('#fff4e4','#c94b55')+line('M200 254V366',I,3)+line('M126 355Q200 372 274 355M160 244Q200 268 240 244','#fff',7)+at(230,300,1,`<text y="10" text-anchor="middle" font-size="34" font-weight="bold" fill="#fff" stroke="${I}" stroke-width="1">M</text>`)+line('M200 280h.1M200 310h.1M200 340h.1','#ffd45c',8),
+'西裝':torso('#4d5570')+arms('#4d5570','#fff')+p('M170 244L200 320L230 244Q200 260 170 244Z','#fff')+p('M194 256L206 256L212 298L200 314L188 298Z','#c4545f')+m(p('M164 242L200 325L170 300L178 290L156 275Z','#616b8a'))+p('M235 300l20-5l-3 14l-8-5Z','#fff')+line('M200 340h.1','#ffd45c',9),
+'水手制服':torso('#fffdf8')+arms('#fffdf8','#3f5585')+m(p('M145 234L200 298L178 304L132 270Z','#3f5585')+line('M145 247L188 295','#fff',3))+at(200,298,.65,bow('#e85c68','#c94352'))+p('M122 345L278 345L290 378L265 370L245 382L222 371L200 383L178 371L155 382L135 370L110 378Z','#3f5585'),
+'T恤':torso('#fff')+m(p('M153 252Q125 270 130 305L165 312L185 275Z','#fff'))+line('M165 248Q200 270 235 248','#6cbbe0',7)+at(200,320,1.6,heart('#ff8f9c'))+line('M165 345q35 12 70 0','#6cbbe0',4),
+'騎士盔甲':torso('#c9d3df')+arms('#aab6c6','#e3e9f0')+m(p('M155 238Q105 240 120 295Q135 270 150 290Q155 270 175 275Z','#dfe6ee'))+p('M165 270Q200 285 235 270Q235 325 200 348Q165 325 165 270Z','#eef2f7')+p('M194 280h12v17h16v12h-16v27h-12v-27h-16v-12h16Z','#d9a93f')+line('M126 350Q200 370 274 350','#8a6a35',12),
+'忍者裝':torso('#343a58')+arms('#343a58','#777f9d')+line('M160 245L230 330M240 245L170 330','#8088aa',9)+line('M125 337Q200 355 275 337','#c4444f',15)+p('M235 343l20 40l12-8l-18-34Z','#c4444f')+at(155,285,1,p('M0-18L5-5L18 0L5 5L0 18L-5 5L-18 0L-5-5Z','#cfd6e2'))+p('M145 232Q200 265 255 232L250 252Q200 285 150 252Z','#4a5175'),
+'超人披風':torso('#4a7fd4')+arms('#4a7fd4','#d94550')+p('M165 275L235 275L245 295L200 340L155 295Z','#ffd451')+p('M218 287Q178 282 186 300Q225 303 214 316Q203 326 183 316','none','stroke="#d94550" stroke-width="9"')+line('M125 350Q200 368 275 350','#d94550',11),
+'櫻花浴衣':torso('#8fb8e8')+m(p('M155 250Q115 285 105 352Q140 372 180 355L188 280Z','#8fb8e8'))+line('M163 242L223 320M237 242L188 298','#fff',9)+p('M128 315Q200 335 272 315L277 345Q200 365 123 345Z','#e86f86')+line('M126 330Q200 350 274 330','#ffd45c',5)+[[138,285],[260,295],[145,358],[248,360],[225,275]].map(a=>at(...a,.55,petal('#ffdce7'))).join(''),
+'魔法斗篷':p('M150 232Q105 290 90 382Q125 370 145 385Q165 360 175 290L200 258L225 290Q235 360 255 385Q275 370 310 382Q295 290 250 232Q200 260 150 232Z','#6b51a0')+line('M150 240Q165 290 141 372M250 240Q235 290 259 372','#f5cf5b',5)+[[120,340],[280,330],[145,300],[262,365]].map(a=>at(...a,.7,star('#ffe27a'))).join('')+at(200,260,1,star('#ffd45c'))};
+const BACKS={'超人披風':p('M145 245Q80 300 55 400Q100 375 130 402Q200 375 270 402Q300 375 345 400Q320 300 255 245Z','#d94550')};
+
+/* 頸部 */
+const band=c=>p('M138 232Q200 268 262 232L260 247Q200 285 140 247Z',c);
+const scarf=(c,l)=>p('M132 228Q200 270 268 228Q282 250 262 264Q200 295 138 264Q118 250 132 228Z',c)+p('M222 268L255 262L268 338L232 346Z',c)+line('M236 345v12M248 343v12M261 340v12',c,5)+l;
+const NECK={
+'鈴鐺項圈':band('#d9535f')+p('M183 267C183 245 217 245 217 267C222 298 178 298 183 267Z','#ffd75e')+line('M183 270q17 7 34 0M200 278v10',I,3),
+'紳士領結':band('#fff')+at(200,265,.85,p('M0 0L-36-19Q-44 0-36 19ZM0 0L36-19Q44 0 36 19Z','#353348')+p('M-9-10Q0-14 9-10V10Q0 14-9 10Z','#555270')),
+'蕾絲圍兜':p('M140 232Q200 265 260 232Q270 285 245 290Q240 312 222 304Q212 325 200 310Q188 325 178 304Q160 312 155 290Q130 285 140 232Z','#fff')+line('M153 270Q200 310 247 270','#f3a9b8',3)+at(200,262,.5,bow('#ff9fb0','#ec7f93')),
+'大蝴蝶結':band('#ef7f93')+at(200,264,1.4,bow('#ff94a8','#ec6f88')),
+'珍珠項鍊':[[145,244],[157,253],[170,260],[185,265],[200,267],[215,265],[230,260],[243,253],[255,244]].map(a=>at(...a,1,p('M-8 0C-8-11 8-11 8 0C8 11-8 11-8 0Z','#fffaf2')+line('M-3-3h.1','#fff',4))).join(''),
+'毛線圍巾':scarf('#e9806e',line('M148 247q50 27 104 0M230 290l29-5M234 315l29-5','#ffd9c7',5)),
+'格紋圍巾':scarf('#5e8c6a',line('M145 242q55 34 110 0M168 244l8 37M205 254v32M240 242l-10 33M229 295l31-7M233 322l31-7','#f2d377',5)+line('M143 254q57 33 115 0M243 265l12 79','#b84b4b',3))};
+
+/* 臉部與眼鏡 */
+const frame=(shape,c,lens)=>m(at(160,172,1,p(shape,lens,`stroke="${c}" stroke-width="7"`)))+line('M188 167q12-8 24 0M130 165L103 154M270 165L297 154',c,6);
+const FACE={
+'圓框文青':frame('M-29 0C-29-38 29-38 29 0C29 38-29 38-29 0Z','#a7773e','#ffffff22'),
+'黑框眼鏡':frame('M-31-18Q0-27 29-18Q34 0 25 20Q0 27-24 20Q-33 5-31-18Z','#292430','#ffffff22'),
+'愛心墨鏡':frame('M0 29C-55-4-28-42 0-17C28-42 55-4 0 29Z','#e8486a','#8d2949dd'),
+'外星人墨鏡':m(p('M196 165C170 135 120 135 108 140C112 185 150 212 192 185Z','#24253c','stroke="#8ee06c" stroke-width="6"')+line('M128 152q20-6 35 3','#baffdc',5))+line('M192 167h16','#8ee06c',6),
+'像素眼鏡':p('M103 150H297V170H281V186H265V198H225V186H209V170H191V186H175V198H135V186H119V170H103Z','#17151c',no)+p('M135 162h10v10h10v10h-10v-10h-10ZM225 162h10v10h10v10h-10v-10h-10Z','#fff',no),
+'海盜眼罩':line('M105 130L293 196','#2d252b',6)+p('M133 152Q160 140 188 156Q188 200 160 200Q132 195 133 152Z','#2d252b')+at(160,172,.8,p('M-10-8Q0-18 10-8Q12 2 5 4V10H-5V4Q-12 2-10-8Z','#fff')),
+'單片眼鏡':at(240,172,1,p('M-30 0C-30-39 30-39 30 0C30 39-30 39-30 0Z','#ffffff33','stroke="#d4a23c" stroke-width="6"'))+line('M260 201Q285 240 250 285','#d4a23c',3),
+'愛心腮紅':m(at(132,208,1,heart('#ff7f94'))),
+'星星貼紙':at(128,206,1.2,star('#ffd84f'))+at(272,205,.8,star('#8fd3ff'))+at(255,128,.7,star('#ff9fc2')),
+'小鬍子':m(p('M200 207C185 196 170 222 148 204C152 235 190 232 200 217Z','#4a2e2a')),
+'歌劇面具':p('M200 140C225 120 278 125 303 138Q305 195 265 213Q230 218 222 188Q210 182 205 193Q190 170 200 140Z','#fffdf5')+p('M217 172Q237 145 265 169Q242 196 217 172Z','#4b3036')+line('M225 138q35-16 68 5M235 205q25 4 40-13','#d9ac45',4)+at(292,140,1,petal('#c94b63'))};
+
+/* 頭飾 */
+const HEAD={
+'紅蝴蝶結':at(265,93,1.15,bow('#ff6f7f','#df4d62')),
+'黑緞帶':at(135,93,1.1,bow('#3b3440','#25202a'))+line('M122 122q-15 30 2 48','#3b3440',6),
+'小花髮夾':at(132,100,1.2,petal('#fff'))+at(158,87,.8,petal('#ffb1c8')),
+'櫻桃髮夾':line('M255 112Q258 85 280 75Q275 100 281 118','#5b8a45',4)+at(280,76,1,p('M0 0Q18-20 34-5Q18 10 0 0Z','#83bd68'))+[[253,115],[282,122]].map(a=>at(...a,1,p('M0-10C24-24 22 20 0 16C-22 20-24-24 0-10Z','#e8394f')+line('M-8-5q-4 4-3 8','#fff',4))).join(''),
+'針織毛帽':p('M118 120Q120 35 200 35Q280 35 282 120Z','#f29a8c')+line('M155 55q-18 30-15 55M200 40v70M245 55q18 30 15 55','#ffd1c5',6)+p('M110 105Q200 80 290 105L292 130Q200 108 108 130Z','#dc766d')+at(200,34,1,p('M-22 0Q-28-18-10-17Q0-32 12-18Q30-20 22 0Q26 16 8 13Q-4 24-12 12Q-30 16-22 0Z','#fff4ea')),
+'漁夫帽':p('M130 110Q135 45 200 48Q265 45 270 110Z','#a9c58a')+p('M128 95Q200 80 272 95L315 135Q200 100 85 135Z','#bdd69d')+line('M105 125q95-30 190 0','#7f9c63',2)+at(240,85,.6,paw('#fff')),
+'鴨舌帽':p('M122 112Q122 42 200 45Q278 42 278 112Q200 95 122 112Z','#5b8fd0')+p('M140 105Q200 85 260 105Q290 135 240 132Q200 112 150 130Q115 130 140 105Z','#3f6faf')+line('M200 48v45','#fff',3)+at(200,72,1,star('#ffe06a')),
+'草帽':p('M70 120Q80 82 140 85Q200 65 260 85Q320 82 330 120Q270 138 200 112Q130 138 70 120Z','#f3d27c')+p('M135 98Q135 40 200 42Q265 40 265 98Q200 80 135 98Z','#f7da8c')+line('M137 86Q200 67 263 86','#e96f73',14)+line('M95 115l25-12M290 103l20 12M175 55l10 15M215 55l-8 15','#cf9f4d',3),
+'皇冠':p('M148 100L135 38L175 68L200 24L225 68L265 38L252 100Q200 84 148 100Z','#ffd34f')+at(200,75,.8,heart('#e8486a'))+[[135,38],[200,24],[265,38]].map(a=>at(...a,.6,petal('#fff3b0'))).join(''),
+'女僕頭飾':p('M115 125Q105 100 128 102Q122 75 150 85Q155 55 178 73Q200 45 222 73Q245 55 250 85Q278 75 272 102Q295 100 285 125Q200 75 115 125Z','#fff')+line('M115 123Q200 72 285 123','#353045',9)+m(at(122,132,.55,bow('#353045','#252030'))),
+'聖誕帽':p('M128 110Q150 35 225 40Q285 45 310 130Q265 85 260 108Z','#d9404d')+p('M118 100Q200 68 275 100Q285 130 260 128Q200 100 132 130Q105 125 118 100Z','#fff')+at(310,135,1,p('M-16 0Q-20-18 0-15Q19-20 16 0Q20 19 0 15Q-20 19-16 0Z','#fff')),
+'巫師帽':p('M135 100Q180 65 188 25Q200-2 260 20Q225 25 230 45Q240 75 268 100Z','#4d396f')+p('M80 122Q200 55 320 122Q200 98 80 122Z','#5b4385')+line('M150 88Q200 75 253 88','#f29a3f',12)+at(205,55,1,star('#ffe27a')),
+'南瓜頭套':p('M200 60C130 30 65 90 75 170C70 260 140 275 200 260C260 275 330 260 325 170C335 90 270 30 200 60ZM200 118C145 112 115 140 118 185C120 240 165 245 200 243C235 245 280 240 282 185C285 140 255 112 200 118Z','#f6973c','fill-rule="evenodd"')+line('M145 60Q70 140 130 255M255 60Q330 140 270 255','#d97725',4)+p('M188 60Q185 30 210 20L222 32Q208 38 214 60Z','#6f9a50'),
+'新年獅頭帽':p('M90 135Q70 100 98 90Q85 50 128 55Q140 15 175 40Q200 5 225 40Q260 15 272 55Q315 50 302 90Q330 100 310 135Q200 80 90 135Z','#ffd451')+p('M115 115Q120 40 200 38Q280 40 285 115Q200 85 115 115Z','#de3f42')+m(at(165,70,1,p('M-20 0C-20-27 20-27 20 0C20 25-20 25-20 0Z','#fff')+p('M-9 2C-9-11 9-11 9 2C9 15-9 15-9 2Z','#322'))) +p('M185 70Q200 25 215 70Q200 82 185 70Z','#ffd451'),
+'花圈':line('M112 128Q200 68 288 128','#73a960',10)+[[115,124,'#ffb1c8'],[143,104,'#fff'],[172,93,'#c9a8ee'],[202,88,'#ff8f9c'],[232,93,'#fff'],[260,105,'#ffd0a0'],[286,124,'#ffb1c8']].map(a=>at(a[0],a[1],1,petal(a[2]))).join('')};
+
+/* 小物：[後方, 前方] */
+const wing=(f,d)=>m(p(d,f));
+const angel=wing('#fff','M145 270Q90 190 25 205Q50 225 38 235Q65 245 55 263Q80 268 76 288Q115 310 150 295Z');
+const PROP={
+'叼小魚骨':['',at(207,224,1,line('M-35 0H30M-18-11l7 11l-7 11M-3-11l7 11l-7 11M12-9l6 9l-6 9','#7a4a3a',7)+line('M-35 0H30M-18-11l7 11l-7 11M-3-11l7 11l-7 11M12-9l6 9l-6 9','#fff',3)+p('M25 0L48-14Q55 0 48 14Z','#fff')+p('M-32 0L-48-13L-42 0L-48 13Z','#fff'))],
+'逗貓棒':['',line('M330 410L282 305','#b9824f',8)+line('M282 305Q260 260 295 245','#7a4a3a',2)+at(300,245,1.3,p('M-5 0Q-30-25-5-28Q8-18 0 0ZM0 0Q20-35 33-15Q25 5 0 0ZM0 3Q25 8 18 28Q0 25 0 3Z','#78c9d8'))],
+'惡魔翅膀':[wing('#7b4a86','M150 270Q100 180 30 195Q55 220 40 260Q70 245 82 280Q105 265 115 305Q130 290 150 300Z'),''],
+'天使光環與翅膀':[angel,line('M148 48C148 25 252 25 252 48C252 71 148 71 148 48Z','#ffd34f',9)]};
+
+/* 背景 */
+const rect=f=>p('M0 0H400V440H0Z',f,no);
+const many=(a,f)=>a.map(([x,y,s=1])=>at(x,y,s,f)).join('');
+const spots=[[40,60],[110,30,.7],[330,55,1.2],[365,150,.7],[35,200,.8],[55,330,1.1],[355,290],[290,25,.6],[25,420,.7],[375,400]];
+const floor=f=>p('M0 340Q100 320 200 337T400 330V440H0Z',f,no);
+const cloud=p('M-40 10Q-50-10-25-12Q-20-35 5-25Q30-35 32-10Q55-8 40 10Z','#fff',no);
+const tree=(x,c)=>line(`M${x} 370Q${x+8} 250 ${x-4} 150M${x} 250l30-55`,'#8b5e4b',16)+at(x,135,1.5,p('M-60 30Q-85 0-50-20Q-55-60-10-50Q20-80 45-45Q85-45 70-5Q95 30 50 40Q30 65 0 45Q-35 65-60 30Z',c,no));
+const solid=(f,x='')=>rect(f)+x;
+const BG={
+'蜜桃粉':solid('#fbdcdc',many(spots,spark('#fff7e8'))),
+'薄荷綠':solid('#cdeedd',many(spots,heart('#effff6'))),
+'鵝黃':solid('#fff0b8',many(spots,petal('#fffbe8'))),
+'波點':solid('url(#dot)'),'格紋':solid('url(#plaid)'),'肉球印花':solid('url(#paws)'),
+'漸層彩虹':solid('url(#rain)',many(spots,spark('#fff'))),
+'櫻花樹下':rect('#d5ecff')+floor('#bfe0a2')+tree(35,'#ffc1d4')+tree(370,'#ffadc6')+many(spots,petal('#ffcfdd')),
+'向日葵花田':rect('#bfe6ff')+at(80,70,1.2,cloud)+at(310,110,.9,cloud)+floor('#99c46a')+[[25,330],[80,300],[330,305],[380,345],[45,405],[350,410]].map(([x,y])=>line(`M${x} ${y}v70`,'#5f8c42',6)+at(x,y,2,petal('#ffd23c'))+at(x,y,1,petal('#b97a30'))).join(''),
+'海邊沙灘':rect('#bce8fa')+at(90,65,1,cloud)+p('M0 260Q50 245 100 260T200 260T300 260T400 260V440H0Z','#6fc4db',no)+floor('#f8dfae')+line('M0 338Q100 318 200 335T400 328','#fff',8)+at(345,395,1.3,star('#f58a6c'))+at(55,400,1,heart('#f7b6b0')),
+'秋日楓葉':rect('#ffe8c4')+floor('#e3ae6b')+tree(25,'#e9793f')+tree(378,'#d65a3d')+many(spots,star('#e9693a'))+many([[80,410],[320,400,1.4],[300,70]],star('#f2a93b')),
+'雪地小木屋':rect('#b9cfee')+floor('#fff')+p('M20 345V260L75 215L135 260V345Z','#b77b55')+p('M5 265Q45 240 75 200Q105 240 150 265Q120 258 100 265Q75 250 50 265Z','#fff')+p('M58 345V295Q75 275 92 295V345Z','#ffd879')+many(spots,spark('#fff'))+many([[200,40],[140,110,.6],[310,190,.8]],spark('#fff')),
+'星空屋頂':rect('#343868')+p('M340 45Q300 55 305 95Q312 130 355 122Q310 105 340 45Z','#ffe9a0',no)+many(spots,spark('#fff1b0'))+many([[180,35,.5],[100,140,.4],[310,220,.5]],spark('#fff'))+p('M0 375Q200 345 400 375V440H0Z','#8a5468')+line('M20 395q20 15 40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0','#b57888',4),
+'海底泡泡':rect('#8ed3e6')+floor('#f1dca9')+line('M35 400q-30-50 0-90t0-90M70 420q25-40 0-75t5-65M365 410q30-60 0-100t5-70','#4fa58b',12)+many(spots,line('M-13 0C-13-18 13-18 13 0C13 18-13 18-13 0M-6-5q2-4 6-5','#fff',3)),
+'木地板客廳':rect('#fce8cf')+p('M25 40H150V210H25Z','#c4e8fa','stroke="#fff" stroke-width="10"')+line('M87 40v170M25 125h125','#fff',6)+p('M25 45Q65 110 25 210ZM150 45Q110 110 150 210Z','#f4a9a5')+p('M150 40L330 440H200L40 200Z','#fff8b0','stroke="none" opacity=".3"')+floor('#d9a870')+line('M0 375h400M0 410h400M90 340v35M260 375v35M140 410v30','#b98252',3),
+'和室榻榻米':rect('#f3e6cb')+p('M20 30H180V300H20ZM220 30H380V300H220Z','#fffaf0','stroke="#9a704c" stroke-width="7"')+line('M73 30v270M127 30v270M20 120h160M20 210h160M273 30v270M327 30v270M220 120h160M220 210h160','#9a704c',3)+floor('#c7cf8c')+line('M200 340v100M0 395h400','#5e7349',8),
+'書房圖書館':rect('#a87958')+[20,130,240,350].map((y,r)=>Array.from({length:17},(_,i)=>p(`M${i*24+3} ${y+90}V${y+12+(i*7+r*11)%28}q10-5 19 0V${y+90}Z`,['#d9706d','#e7b75c','#72a88c','#7894c4','#f1dfc3'][(i+r*2)%5])).join('')+line(`M0 ${y+92}h400`,'#714b3b',12)).join(''),
+'日系咖啡廳':rect('#f7e3cd')+p('M0 0H400V55Q375 85 350 55Q325 85 300 55Q275 85 250 55Q225 85 200 55Q175 85 150 55Q125 85 100 55Q75 85 50 55Q25 85 0 55Z','#d9786c')+m(line('M60 60v60','#7a4a3a',2)+p('M35 140Q40 110 60 118Q80 110 85 140Z','#ffd879'))+floor('#b98260')+at(55,370,1,p('M-22-15H22Q20 25 0 25Q-20 25-22-15Z','#fff')+line('M22-8q22 3-3 20M-8-25q-8-10 0-20M8-25q-8-10 0-20','#fff',4))+at(350,380,1,p('M-30 15L-25-10Q0-30 30-5V15Z','#ffe4ae')+at(0,-23,1,heart('#e8485c'))),
+'愛心星星':solid('#e9dcff',many(spots,heart('#ff9fbd'))+many([[80,110],[320,200,1.4],[60,265,.7],[345,360],[200,30]],star('#ffe27a'))),
+'漫畫閃亮風':solid('#ffc9d6',Array.from({length:28},(_,i)=>p('M-5-380L5-380L0-180Z',i%2?'#fff':'#ffe58a',`stroke="none" transform="translate(200 220) rotate(${i*360/28})"`)).join('')+many(spots,spark('#fff')))};
+
+const DEFS=`<defs><pattern id="dot" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M0 0H50V50H0Z" fill="#ffd9e2"/>${at(13,13,.45,petal('#fff'))}${at(38,38,.45,petal('#fff'))}</pattern><pattern id="plaid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M0 0H60V60H0Z" fill="#fff5e6"/><path d="M0 0H25V60H0ZM0 0H60V25H0Z" fill="#f29a9a" opacity=".4"/><path d="M42 0V60M0 42H60" stroke="#8fc3b0" stroke-width="3"/></pattern><pattern id="paws" width="90" height="90" patternUnits="userSpaceOnUse"><path d="M0 0H90V90H0Z" fill="#ffe9d6"/>${at(25,30,.8,paw('#eeb3a0'))}<g transform="rotate(20 68 72)">${at(68,72,.8,paw('#eeb3a0'))}</g></pattern><linearGradient id="rain" x2="1" y2="1">${['#ffc4c9','#ffdcb0','#fff3b5','#cbefc7','#c4e3fb','#e0ccf7'].map((c,i)=>`<stop offset="${i/5}" stop-color="${c}"/>`).join('')}</linearGradient></defs>`;
+document.body.insertAdjacentHTML('beforeend',`<svg width="0" height="0" style="position:absolute">${DEFS}</svg>`);
+
+const STEPS=[['cat','花色',null],['clothes','衣服',CLOTHES],['neck','頸部',NECK],['face','眼鏡臉飾',FACE],['head','頭飾',HEAD],['prop','小物',PROP],['bg','背景',BG]];
+const START={cat:'美國短毛貓',clothes:'無',neck:'鈴鐺項圈',face:'無',head:'無',prop:'無',bg:'蜜桃粉'};
+let S={...START},step=0;
+function draw(s,defs='',box='0 0 400 440'){
+ const c=cat(CATS.find(x=>x.n===s.cat),CLOTHES[s.clothes],NECK[s.neck]),pr=PROP[s.prop]||['',''];
+ const g=h=>`<g transform="translate(0 ${c.dy})">${h}</g>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="800" height="880">${defs}${BG[s.bg]}<g stroke="${I}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M80 395Q200 360 320 395Q200 430 80 395Z" fill="#7a4a3a22" stroke="none"/>${g(pr[0]+(BACKS[s.clothes]||''))}${c.tail}${c.body}${c.head}${g((FACE[s.face]||'')+(HEAD[s.head]||'')+pr[1])}</g></svg>`;
+}
+const $=id=>document.getElementById(id);
+function render(){
+ const [key,,set]=STEPS[step];
+ $('view').innerHTML=draw(S);
+ $('tabs').innerHTML=STEPS.map((t,i)=>`<button class="${i===step?'on':''}" data-t="${i}">${i+1} ${t[1]}</button>`).join('');
+ const names=key==='cat'?CATS.map(c=>c.n):[...(key==='bg'?[]:['無']),...Object.keys(set)];
+ const box={cat:'30 20 340 390',head:'50 0 300 290',face:'70 80 260 220',neck:'100 180 200 190',clothes:'50 160 300 260'}[key]||'0 0 400 440';
+ $('items').innerHTML=names.map(n=>`<button class="${S[key]===n?'on':''}" data-v="${n}">${draw({...S,[key]:n},'',box).replace('width="800" height="880"','')}${n}</button>`).join('');
+ $('prev').disabled=!step;$('next').disabled=step===STEPS.length-1;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.t)step=+b.dataset.t;
+ else if(b.dataset.v)S[STEPS[step][0]]=b.dataset.v;
+ else if(b.id==='prev')step--;
+ else if(b.id==='next')step++;
+ else if(b.id==='reset'){S={...START};step=0}
+ else if(b.id==='rand'){const r=a=>a[Math.random()*a.length|0];STEPS.forEach(([k,,set])=>S[k]=k==='cat'?r(CATS).n:r(Object.keys(set)))}
+ else if(b.id==='save'){
+  const img=new Image();
+  img.onload=()=>{const c=document.createElement('canvas');c.width=800;c.height=880;c.getContext('2d').drawImage(img,0,0);const a=document.createElement('a');a.href=c.toDataURL();a.download='my-cat.png';a.click()};
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(draw(S,DEFS));return;
+ }
+ render();
+});
+render();
+</script></body></html>
